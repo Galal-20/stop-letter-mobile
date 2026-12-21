@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">جوابات التوقف</string>
+    <string name="title_activity_main">جوابات التوقف</string>
+    <string name="package_name">com.corc.stopletters</string>
+    <string name="custom_url_scheme">com.corc.stopletters</string>
+</resources>
