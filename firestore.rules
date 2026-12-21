@@ -1,0 +1,92 @@
+rules_version = '2';
+
+// Firestore rules for Stop Letters.
+//
+// The app talks to Firestore directly from the desktop window, so these rules
+// are the real access control: they decide who may read the data and they check
+// the shape and size of every document that is written.
+//
+// How to deploy: Firebase console -> Firestore Database -> Rules, paste this
+// file and press Publish. The project also ships it as firestore.rules.
+//
+// Locking the app to specific accounts: put your sign-in UIDs in KNOWN_USERS
+// below. An empty list means "any signed in account", which is the same access
+// the app had before; accounts can only exist if you created them in Firebase
+// Authentication, so set the list if you want a second check.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function knownUsers() {
+      return ['G1SHx8TIdpMH81gw4lbJv5AYIga2'];
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function allowedUser() {
+      return signedIn() && (knownUsers().size() == 0 || request.auth.uid in knownUsers());
+    }
+
+    function isDate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // A stored attachment: a base64 data URL of at most 700 KB.
+    function validFile(file) {
+      return file.keys().hasOnly(['name', 'type', 'data'])
+        && file.name is string && file.name.size() > 0 && file.name.size() <= 160
+        && file.type is string && file.type.size() <= 80
+        && file.data is string && file.data.size() <= 1000000
+        && file.data.matches('^data:[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+;base64,');
+    }
+
+    function validDevice(data) {
+      return data.keys().hasOnly(['name', 'start', 'stop', 'file', 'deletedAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && isDate(data.start)
+        && isDate(data.stop)
+        && (!data.keys().hasAny(['file']) || validFile(data.file))
+        && (!data.keys().hasAny(['deletedAt'])
+            || data.deletedAt == null
+            || (data.deletedAt is int && data.deletedAt > 0));
+    }
+
+    function validReport(data) {
+      return data.keys().hasOnly(['date', 'reason', 'actions', 'file'])
+        && isDate(data.date)
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 200
+        && data.actions is string && data.actions.size() > 0 && data.actions.size() <= 4000
+        && (!data.keys().hasAny(['file']) || validFile(data.file));
+    }
+
+    match /devices/{deviceId} {
+      allow read: if allowedUser();
+      allow create: if allowedUser() && validDevice(request.resource.data);
+      allow update: if allowedUser() && validDevice(request.resource.data);
+      allow delete: if allowedUser();
+    }
+
+    match /reports/{reportId} {
+      allow read: if allowedUser();
+      allow create: if allowedUser() && validReport(request.resource.data);
+      allow update: if allowedUser() && validReport(request.resource.data);
+      allow delete: if allowedUser();
+    }
+
+    match /settings/{documentId} {
+      allow read: if allowedUser();
+      allow write: if allowedUser()
+        && request.resource.data.keys().hasOnly(['trashGracePeriodDays'])
+        && request.resource.data.trashGracePeriodDays is int
+        && request.resource.data.trashGracePeriodDays >= 1
+        && request.resource.data.trashGracePeriodDays <= 365;
+    }
+
+    // Nothing else in the database is reachable from the app.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "name": "stop-letters",
+  "version": "1.0.0",
+  "description": "Stop letters tracker for industrial units",
+  "main": "main.js",
+  "author": "En.Galal Ahmed",
+  "license": "MIT",
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "prestart": "npm run bundle",
+    "start": "electron .",
+    "build:win": "npm run bundle && electron-builder --win --publish never",
+    "build:mac": "npm run bundle && electron-builder --mac --publish never",
+    "android:www": "node scripts/prepare-android.mjs",
+    "android:sync": "npm run bundle && npm run android:www && cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1",
+    "electron": "31.7.7",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "com.corc.stopletters",
+    "productName": "StopLetters",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "app.bundle.js",
+      "icon.png",
+      "src/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "copyright": "Copyright © 2026 En.Galal Ahmed"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1"
+  }
+}
