@@ -1,1 +1,92 @@
+name: Build Android APK
 
+# Builds the APK on every push and publishes it as a release asset, so there is
+# always a direct download link. Also runs by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # Capacitor 8 and the Android Gradle Plugin 8.13 both build on JDK 21.
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # --ignore-scripts skips Electron's binary download: the Android build
+      # never runs Electron, and that download is the only script here.
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Bundle the app and fill www/
+        run: |
+          npm run bundle
+          npm run android:www
+
+      - name: Copy the web build into the Android project
+        run: npx cap sync android
+
+      # The runner image already carries the Android SDK; this only makes sure
+      # the exact platform the project compiles against is installed.
+      - name: Make sure the Android SDK platform is present
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" > /dev/null 2>&1 || true
+
+      - name: Build the APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/debug/app-debug.apk "StopLetters-${VERSION}.apk"
+          ls -l "StopLetters-${VERSION}.apk"
+
+      - name: Keep the APK as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StopLetters-APK
+          path: StopLetters-*.apk
+          if-no-files-found: error
+
+      - name: Publish the APK as a release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="android-$GITHUB_RUN_NUMBER"
+          fi
+          NOTES="APK for Android 7.0 and newer. Download StopLetters-${VERSION}.apk, open it on the phone, and allow installing from this source when Android asks. This build is signed with the Android test key: it installs and runs, but it is not a Play Store upload."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "StopLetters-${VERSION}.apk" --clobber
+          else
+            gh release create "$TAG" "StopLetters-${VERSION}.apk" --title "Stop Letters ${VERSION} (Android)" --notes "$NOTES"
+          fi
+          echo "Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
